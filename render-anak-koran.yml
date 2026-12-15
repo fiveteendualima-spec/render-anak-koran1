@@ -1,0 +1,137 @@
+name: Render Anak Koran
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "stills dulu, full hanya setelah stills disetujui"
+        required: true
+        default: stills
+        type: choice
+        options: [stills, full]
+jobs:
+  stills:
+    if: inputs.mode == 'stills'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      LIBGL_ALWAYS_SOFTWARE: "1"
+      MESA_LOADER_DRIVER_OVERRIDE: llvmpipe
+      GALLIUM_DRIVER: llvmpipe
+      EGL_PLATFORM: surfaceless
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ambil kit Nbill27/Stikman-3D dan pasang Blender + llvmpipe
+        run: |
+          git clone -q https://github.com/Nbill27/Stikman-3D.git kit-repo
+          cd kit-repo && git checkout -q 5419ea0f187c72f9727b800882ab36646d1a8cd5 && cd ..
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libegl1 libegl-mesa0 libgl1-mesa-dri xvfb unzip
+          curl -L -o blender.tar.xz https://mirrors.ocf.berkeley.edu/blender/release/Blender5.2/blender-5.2.5-linux-x64.tar.xz
+          tar -xf blender.tar.xz
+          unzip -q story_anak_koran.zip -d kit-repo
+          cd kit-repo
+          BLENDER=$GITHUB_WORKSPACE/blender-5.2.5-linux-x64/blender python3 kit/setup.py
+          PY=$HOME/.cache/stickman-studio/venv/bin/python
+          $PY kit/assets.py fetch || true
+          $PY kit/assets.py kenney || true
+          $PY kit/chars_art2.py story_anak_koran
+      - name: Render stills uji (detik 3,17,39,50,63,86)
+        run: |
+          unset DISPLAY
+          cd kit-repo
+          time $GITHUB_WORKSPACE/blender-5.2.5-linux-x64/blender -b --factory-startup --python kit/render.py -- story_anak_koran --stills 3,17,39,50,63,86
+          ls -lh story_anak_koran/stills/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stills-anak-koran
+          path: kit-repo/story_anak_koran/stills/*.jpg
+          if-no-files-found: error
+  render:
+    if: inputs.mode == 'full'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        chunk: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    env:
+      LIBGL_ALWAYS_SOFTWARE: "1"
+      MESA_LOADER_DRIVER_OVERRIDE: llvmpipe
+      GALLIUM_DRIVER: llvmpipe
+      EGL_PLATFORM: surfaceless
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ambil kit Nbill27/Stikman-3D dan pasang Blender + llvmpipe
+        run: |
+          git clone -q https://github.com/Nbill27/Stikman-3D.git kit-repo
+          cd kit-repo && git checkout -q 5419ea0f187c72f9727b800882ab36646d1a8cd5 && cd ..
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libegl1 libegl-mesa0 libgl1-mesa-dri xvfb unzip
+          curl -L -o blender.tar.xz https://mirrors.ocf.berkeley.edu/blender/release/Blender5.2/blender-5.2.5-linux-x64.tar.xz
+          tar -xf blender.tar.xz
+          unzip -q story_anak_koran.zip -d kit-repo
+          cd kit-repo
+          BLENDER=$GITHUB_WORKSPACE/blender-5.2.5-linux-x64/blender python3 kit/setup.py
+          PY=$HOME/.cache/stickman-studio/venv/bin/python
+          $PY kit/assets.py fetch || true
+          $PY kit/assets.py kenney || true
+          $PY kit/chars_art2.py story_anak_koran
+      - name: Render chunk frame
+        run: |
+          unset DISPLAY
+          A=$(( ${{ matrix.chunk }} * 133 + 1 )); B=$(( A + 132 )); if [ $B -gt 2644 ]; then B=2644; fi
+          echo "Chunk ${{ matrix.chunk }}: frame $A-$B"
+          cd kit-repo
+          BL=$GITHUB_WORKSPACE/blender-5.2.5-linux-x64/blender
+          $BL -b --factory-startup --python kit/render.py -- story_anak_koran --frames $A-$B
+          $BL -b --factory-startup --python kit/render.py -- story_anak_koran --handles --frames $A-$B
+          mkdir -p $GITHUB_WORKSPACE/out/frames $GITHUB_WORKSPACE/out/frames_h
+          cp story_anak_koran/frames/*.jpg $GITHUB_WORKSPACE/out/frames/ || true
+          cp story_anak_koran/frames_h/*.jpg $GITHUB_WORKSPACE/out/frames_h/ || true
+          ls $GITHUB_WORKSPACE/out/frames | wc -l
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frames-${{ matrix.chunk }}
+          path: out/
+          if-no-files-found: error
+  finish:
+    if: inputs.mode == 'full'
+    needs: render
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ambil kit Nbill27/Stikman-3D dan pasang Blender + llvmpipe
+        run: |
+          git clone -q https://github.com/Nbill27/Stikman-3D.git kit-repo
+          cd kit-repo && git checkout -q 5419ea0f187c72f9727b800882ab36646d1a8cd5 && cd ..
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libegl1 libegl-mesa0 libgl1-mesa-dri xvfb unzip
+          curl -L -o blender.tar.xz https://mirrors.ocf.berkeley.edu/blender/release/Blender5.2/blender-5.2.5-linux-x64.tar.xz
+          tar -xf blender.tar.xz
+          unzip -q story_anak_koran.zip -d kit-repo
+          cd kit-repo
+          BLENDER=$GITHUB_WORKSPACE/blender-5.2.5-linux-x64/blender python3 kit/setup.py
+          PY=$HOME/.cache/stickman-studio/venv/bin/python
+          $PY kit/assets.py fetch || true
+          $PY kit/assets.py kenney || true
+          $PY kit/chars_art2.py story_anak_koran
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: frames-*
+          merge-multiple: true
+          path: gabungan
+      - name: Gabung frame dan finish jadi final.mp4
+        run: |
+          mkdir -p kit-repo/story_anak_koran/frames kit-repo/story_anak_koran/frames_h
+          cp gabungan/frames/*.jpg kit-repo/story_anak_koran/frames/
+          cp gabungan/frames_h/*.jpg kit-repo/story_anak_koran/frames_h/ || true
+          ls kit-repo/story_anak_koran/frames | wc -l
+          cd kit-repo
+          $HOME/.cache/stickman-studio/venv/bin/python kit/finish.py story_anak_koran
+          ls -lh story_anak_koran/final.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: final-anak-koran
+          path: kit-repo/story_anak_koran/final.mp4
+          if-no-files-found: error
